@@ -1314,19 +1314,55 @@ def create_server(api: TaskApiClient) -> FastMCP:
             {"id": campaign_id, **await api.request("POST", f"/api/v1/agent-tasks/campaigns/{campaign_id}/people", body=body)}
         )
 
-    @server.tool(title="Add campaign signal", annotations=SAVE)
-    async def add_campaign_signal(campaign_id: PositiveId, text: SignalText) -> dict:
-        """Adds one target signal, in the customer's words, to a campaign and keeps its other signals. The backend turns it into one search per source it can be checked from (website, news, event, job postings, LinkedIn engagement: who posted, commented or reacted about a keyword, on a company page's posts or on a person's posts, read from public posts; LinkedIn profile mentions: people whose own profile's current role, headline or About says given words, read every day); a line nothing can check comes back declined with the reason. Returns the campaign with signal_items, each with its summary (what will be searched), check_from and checkable, and view_in_producerspark. On an active campaign, a changed set of signals makes every prospect due for research again (three first); nobody is charged twice for a person. 404 means the campaign is unknown or archived."""
+    @server.tool(title="Copy campaign people", annotations=SAVE)
+    async def copy_campaign_people(
+        campaign_id: PositiveId,
+        source_campaign_id: PositiveId,
+        candidate_ids: Annotated[list[str] | None, Field(min_length=1, max_length=1000, description="Optional prospect candidate_ids from the source campaign to copy. Omitted with names: copies every prospect on the source campaign.")] = None,
+        names: Annotated[list[str] | None, Field(min_length=1, max_length=1000, description="Optional prospect full names from the source campaign to copy.")] = None,
+        remove_from_source: Annotated[bool, Field(description="When true, removes the copied prospects from the source campaign after copying them to the target campaign.")] = False,
+    ) -> dict:
+        """Copies or moves prospects from another campaign owned by the account onto this campaign's Golden List without needing a search goal_id. Works on a draft or an active campaign. Returns copied, skipped and removed counts along with view_in_producerspark. Saves only: nothing is enrolled or sent. 400 carries a plain reason; 404 means either campaign is unknown or archived."""
+        body = {
+            "source_campaign_id": source_campaign_id,
+            "remove_from_source": remove_from_source,
+        }
+        if candidate_ids is not None:
+            body["candidate_ids"] = candidate_ids
+        if names is not None:
+            body["names"] = names
         return with_campaign_link(
-            await api.request("POST", f"/api/v1/agent-tasks/campaigns/{campaign_id}/signals", body={"text": text})
+            {"id": campaign_id, **await api.request("POST", f"/api/v1/agent-tasks/campaigns/{campaign_id}/people/copy", body=body)}
+        )
+
+    @server.tool(title="Add campaign signal", annotations=SAVE)
+    async def add_campaign_signal(
+        campaign_id: PositiveId,
+        text: SignalText,
+        sample_limit: Annotated[int | None, Field(ge=1, le=100, description="Optional cap on how many prospects are researched in the first pass (1 to 100) before pausing for review.")] = None,
+    ) -> dict:
+        """Adds one target signal, in the customer's words, to a campaign and keeps its other signals. The backend turns it into one search per source it can be checked from (website, news, event, job postings, LinkedIn engagement: who posted, commented or reacted about a keyword, on a company page's posts or on a person's posts, read from public posts; LinkedIn profile mentions: people whose own profile's current role, headline or About says given words, read every day); a line nothing can check comes back declined with the reason. Returns the campaign with signal_items, each with its summary (what will be searched), check_from and checkable, and view_in_producerspark. On an active campaign, a changed set of signals makes every prospect due for research again (three first, or sample_limit when given); nobody is charged twice for a person. 404 means the campaign is unknown or archived."""
+        body: dict = {"text": text}
+        if sample_limit is not None:
+            body["sample_limit"] = sample_limit
+        return with_campaign_link(
+            await api.request("POST", f"/api/v1/agent-tasks/campaigns/{campaign_id}/signals", body=body)
         )
 
     @server.tool(title="Update campaign signal", annotations=SAVE)
-    async def update_campaign_signal(campaign_id: PositiveId, signal_key: SignalKey, text: SignalText) -> dict:
-        """Replaces the wording of one target signal (by its signal_key) and keeps the campaign's other signals. Returns the campaign with signal_items, including the changed signal's summary, and view_in_producerspark. On an active campaign, a changed signal makes every prospect due for research again (three first); nobody is charged twice for a person. 404 means the campaign or signal key is unknown."""
+    async def update_campaign_signal(
+        campaign_id: PositiveId,
+        signal_key: SignalKey,
+        text: SignalText,
+        sample_limit: Annotated[int | None, Field(ge=1, le=100, description="Optional cap on how many prospects are researched in the first pass (1 to 100) before pausing for review.")] = None,
+    ) -> dict:
+        """Replaces the wording of one target signal (by its signal_key) and keeps the campaign's other signals. Returns the campaign with signal_items, including the changed signal's summary, and view_in_producerspark. On an active campaign, a changed signal makes every prospect due for research again (three first, or sample_limit when given); nobody is charged twice for a person. 404 means the campaign or signal key is unknown."""
+        body: dict = {"text": text}
+        if sample_limit is not None:
+            body["sample_limit"] = sample_limit
         return with_campaign_link(
             await api.request(
-                "PATCH", f"/api/v1/agent-tasks/campaigns/{campaign_id}/signals/{signal_key}", body={"text": text}
+                "PATCH", f"/api/v1/agent-tasks/campaigns/{campaign_id}/signals/{signal_key}", body=body
             )
         )
 
@@ -1336,6 +1372,33 @@ def create_server(api: TaskApiClient) -> FastMCP:
         return with_campaign_link(
             await api.request("DELETE", f"/api/v1/agent-tasks/campaigns/{campaign_id}/signals/{signal_key}")
         )
+
+    @server.tool(title="Continue campaign research", annotations=SAVE)
+    async def continue_campaign_research(
+        campaign_id: PositiveId,
+        sample_limit: Annotated[int | None, Field(ge=1, le=100, description="Optional cap on how many more prospects to research in this pass (1 to 100). Omitted: resumes the rest of the campaign.")] = None,
+    ) -> dict:
+        """Resumes paused signal research on an active campaign, optionally bounded to a small sample via sample_limit (1 to 100). Returns the campaign with view_in_producerspark. Enrolls and sends nothing itself. 400 carries a plain reason; 404 means the campaign is unknown or archived."""
+        body = {"sample_limit": sample_limit} if sample_limit is not None else {}
+        return with_campaign_link(
+            await api.request("POST", f"/api/v1/agent-tasks/campaigns/{campaign_id}/research/continue", body=body)
+        )
+
+    @server.tool(title="Update prospect website", annotations=SAVE)
+    async def update_prospect_website(
+        campaign_id: PositiveId,
+        candidate_id: Annotated[str, Field(min_length=1, max_length=255, description="The prospect's candidate_id from get_prospect_intelligence or signal_search rows.")],
+        website: Annotated[str, Field(min_length=3, max_length=500, description="The corrected company website URL or domain for the prospect.")],
+    ) -> dict:
+        """Updates a prospect's saved company website or domain on a campaign's Golden List and clears stale could_not_check research so the prospect can be checked cleanly. Returns the updated prospect details and view_in_producerspark. Sends nothing. 400 carries a plain reason; 404 means the campaign or prospect is unknown."""
+        data = await api.request(
+            "PATCH",
+            f"/api/v1/agent-tasks/campaigns/{campaign_id}/prospects/{candidate_id}/website",
+            body={"website": website},
+        )
+        if isinstance(data, dict):
+            data = {**data, "view_in_producerspark": campaign_page(campaign_id)}
+        return data
 
     @server.tool(title="Check campaign step", annotations=READ)
     async def check_campaign_item(

@@ -9,7 +9,7 @@ from somanylemons_mcp.task_tools.server import create_server
 from somanylemons_mcp.task_tools.client import TaskApiClient, TaskApiConfig
 
 KEY = "33333333-3333-4333-8333-333333333333"
-TOOLS = ("list_campaigns", "create_campaign", "update_campaign", "add_people_to_campaign", "add_campaign_signal", "update_campaign_signal", "delete_campaign_signal", "check_campaign_item", "activate_campaign", "signal_search", "get_prospect_intelligence", "review_prospect", "find_lookalikes", "add_prospect_signal")
+TOOLS = ("list_campaigns", "create_campaign", "update_campaign", "add_people_to_campaign", "copy_campaign_people", "add_campaign_signal", "update_campaign_signal", "delete_campaign_signal", "continue_campaign_research", "update_prospect_website", "check_campaign_item", "activate_campaign", "signal_search", "get_prospect_intelligence", "review_prospect", "find_lookalikes", "add_prospect_signal")
 
 CAMPAIGN = {
     "id": 12, "name": "Texas producers", "objective": "Get leads",
@@ -79,8 +79,13 @@ class CampaignToolTests(unittest.IsolatedAsyncioTestCase):
                          {"campaign_id", "name", "objective", "targeting", "signals", "offering", "messaging",
                           "review_mode", "min_score", "ai_first_email", "webhook_url", "daily_cap"})
         self.assertEqual(tools["add_campaign_signal"].inputSchema["required"], ["campaign_id", "text"])
+        self.assertIn("sample_limit", tools["add_campaign_signal"].inputSchema["properties"])
         self.assertEqual(tools["update_campaign_signal"].inputSchema["required"], ["campaign_id", "signal_key", "text"])
+        self.assertIn("sample_limit", tools["update_campaign_signal"].inputSchema["properties"])
         self.assertEqual(tools["delete_campaign_signal"].inputSchema["required"], ["campaign_id", "signal_key"])
+        self.assertEqual(tools["copy_campaign_people"].inputSchema["required"], ["campaign_id", "source_campaign_id"])
+        self.assertEqual(tools["continue_campaign_research"].inputSchema["required"], ["campaign_id"])
+        self.assertEqual(tools["update_prospect_website"].inputSchema["required"], ["campaign_id", "candidate_id", "website"])
         self.assertTrue(tools["delete_campaign_signal"].annotations.destructiveHint)
         self.assertFalse(tools["add_campaign_signal"].annotations.destructiveHint)
         self.assertFalse(tools["update_campaign_signal"].annotations.readOnlyHint)
@@ -226,6 +231,48 @@ class CampaignToolTests(unittest.IsolatedAsyncioTestCase):
                          ("DELETE", "/api/v1/agent-tasks/campaigns/12/signals/website_industries"))
         self.assertEqual(calls[0].content, b"")
         self.assertEqual(self._payload(result)["signal_items"], [])
+
+    async def test_sample_limit_copy_continue_and_prospect_website_tools(self):
+        calls, _ = await self._call("add_campaign_signal", {
+            "campaign_id": 12, "text": "They use Snowflake", "sample_limit": 5,
+        }, {"data": CAMPAIGN})
+        self.assertEqual(json.loads(calls[0].content), {"text": "They use Snowflake", "sample_limit": 5})
+
+        calls, _ = await self._call("update_campaign_signal", {
+            "campaign_id": 12, "signal_key": "website_tech", "text": "They use Databricks", "sample_limit": 3,
+        }, {"data": CAMPAIGN})
+        self.assertEqual(json.loads(calls[0].content), {"text": "They use Databricks", "sample_limit": 3})
+
+        calls, result = await self._call("copy_campaign_people", {
+            "campaign_id": 148,
+            "source_campaign_id": 145,
+            "candidate_ids": ["cand_1", "cand_2"],
+            "remove_from_source": True,
+        }, {"data": {"copied": 2, "skipped": 0, "removed": 2}})
+        self.assertEqual((calls[0].method, calls[0].url.path), ("POST", "/api/v1/agent-tasks/campaigns/148/people/copy"))
+        self.assertEqual(json.loads(calls[0].content), {
+            "source_campaign_id": 145,
+            "candidate_ids": ["cand_1", "cand_2"],
+            "remove_from_source": True,
+        })
+        self.assertEqual(self._payload(result)["copied"], 2)
+        self.assertEqual(self._payload(result)["view_in_producerspark"], "https://producerspark.com/agent/148")
+
+        calls, result = await self._call("continue_campaign_research", {
+            "campaign_id": 148, "sample_limit": 10,
+        }, {"data": {**CAMPAIGN, "id": 148}})
+        self.assertEqual((calls[0].method, calls[0].url.path), ("POST", "/api/v1/agent-tasks/campaigns/148/research/continue"))
+        self.assertEqual(json.loads(calls[0].content), {"sample_limit": 10})
+        self.assertEqual(self._payload(result)["view_in_producerspark"], "https://producerspark.com/agent/148")
+
+        calls, result = await self._call("update_prospect_website", {
+            "campaign_id": 148, "candidate_id": "cand_memverge", "website": "https://memverge.ai",
+        }, {"data": {"candidate_id": "cand_memverge", "website": "https://memverge.ai", "cleared": 1}})
+        self.assertEqual((calls[0].method, calls[0].url.path),
+                         ("PATCH", "/api/v1/agent-tasks/campaigns/148/prospects/cand_memverge/website"))
+        self.assertEqual(json.loads(calls[0].content), {"website": "https://memverge.ai"})
+        self.assertEqual(self._payload(result)["website"], "https://memverge.ai")
+        self.assertEqual(self._payload(result)["view_in_producerspark"], "https://producerspark.com/agent/148")
 
     async def test_signal_tools_refuse_empty_text_before_calling(self):
         for name, arguments in (("add_campaign_signal", {"campaign_id": 12, "text": ""}),

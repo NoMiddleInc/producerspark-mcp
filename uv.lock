@@ -881,7 +881,7 @@ wheels = [
 
 [[package]]
 name = "somanylemons-mcp"
-version = "0.9.21"
+version = "0.9.39"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
