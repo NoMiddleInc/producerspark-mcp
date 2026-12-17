@@ -2,14 +2,14 @@
 # ProducerSpark MCP: one-line installer
 #
 # Usage:
-#   curl -sL https://raw.githubusercontent.com/NoMiddleInc/somanylemons-mcp/main/install.sh | bash
+#   curl -sL https://raw.githubusercontent.com/NoMiddleInc/producerspark-mcp/main/install.sh | bash
 #
 # Or with your API key pre-set:
-#   curl -sL https://raw.githubusercontent.com/NoMiddleInc/somanylemons-mcp/main/install.sh | bash -s -- sml_YOUR_KEY
+#   curl -sL https://raw.githubusercontent.com/NoMiddleInc/producerspark-mcp/main/install.sh | bash -s -- sml_YOUR_KEY
 
 set -e
 
-REPO="https://raw.githubusercontent.com/NoMiddleInc/somanylemons-mcp/main"
+REPO="https://raw.githubusercontent.com/NoMiddleInc/producerspark-mcp/main"
 API_KEY="${1:-}"
 
 echo ""

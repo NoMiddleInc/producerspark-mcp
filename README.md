@@ -5,7 +5,7 @@ Agent tools for ProducerSpark via [Model Context Protocol](https://modelcontextp
 ## Setup
 
 ```bash
-curl -sL https://raw.githubusercontent.com/NoMiddleInc/somanylemons-mcp/main/install.sh | bash
+curl -sL https://raw.githubusercontent.com/NoMiddleInc/producerspark-mcp/main/install.sh | bash
 ```
 
 Or add the hosted server yourself:

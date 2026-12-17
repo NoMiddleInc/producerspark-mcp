@@ -1,6 +1,6 @@
 # Hosted MCP production release
 
-The production service is `somanylemons-mcp` in GCP project `b2bai-451415`, region `us-central1`. The existing global Cloud Build trigger `c9bbbd7c-d016-4761-a546-1dd434b50e7a` watches `NoMiddleInc/somanylemons-mcp` main. It builds and pushes the exact commit image, then updates the existing service. It does not necessarily move pinned revision traffic.
+The production service is `somanylemons-mcp` in GCP project `b2bai-451415`, region `us-central1`. The existing global Cloud Build trigger `c9bbbd7c-d016-4761-a546-1dd434b50e7a` watches `NoMiddleInc/producerspark-mcp` main. It builds and pushes the exact commit image, then updates the existing service. It does not necessarily move pinned revision traffic.
 
 1. Check the clean release source against fresh origin/main, inspect active builds/deployment processes, and reconcile any conflicting release writer.
 2. Run local unit tests, `bash -n install.sh`, and `git diff --check`. Keep package, runtime and plugin versions consistent. No backend migration is needed for presentation-only MCP tools.

@@ -33,7 +33,7 @@ sml-mcp-remote = "somanylemons_mcp.remote:main"
 [project.urls]
 Homepage = "https://producerspark.com"
 Documentation = "https://producerspark.com/api/v1/docs/"
-Repository = "https://github.com/NoMiddleInc/somanylemons-mcp"
+Repository = "https://github.com/NoMiddleInc/producerspark-mcp"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/somanylemons_mcp"]
