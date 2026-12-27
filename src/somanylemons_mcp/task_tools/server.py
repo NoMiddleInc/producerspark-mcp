@@ -62,6 +62,19 @@ ACTIVATE = ToolAnnotations(
     readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
 )
 
+CreditSpendDate = Annotated[str, Field(min_length=1, max_length=64, description="ISO date or datetime for the report window.")]
+CreditSpendTimezone = Annotated[str, Field(min_length=1, max_length=64, description="IANA timezone for the window. Default America/Chicago. UTC is also accepted.")]
+CreditSpendSignalType = Literal[
+    "in_market",
+    "news_website_event",
+    "contact_enrichment",
+    "verification",
+    "ai_email_generation",
+    "other",
+]
+CreditSpendLimit = Annotated[int, Field(ge=1, le=200, description="Page size for accounts and campaigns. Default 50, maximum 200.")]
+CreditSpendOffset = Annotated[int, Field(ge=0, description="Pagination offset for accounts and campaigns. Default 0.")]
+
 CampaignName = Annotated[str, Field(min_length=1, max_length=120, description="Short campaign name. Leave out to start it from the first line of the targeting.")]
 CampaignObjective = Annotated[str, Field(min_length=1, max_length=200, description="Optional: what the campaign should get done, such as Get leads or Book intro meetings.")]
 CampaignTargeting = Annotated[str, Field(min_length=1, max_length=10000, description="Step 1, the prospects' industry and titles: target industry, company size, titles and places, in the customer's words.")]
@@ -1564,6 +1577,37 @@ def create_server(api: TaskApiClient) -> FastMCP:
         """Changes the account's sending days or daily limit for every campaign. Waiting first emails move onto the new days. Returns the settings in the get_email_sending_settings shape. A 400 error names a value outside what the account allows."""
         body = {key: value for key, value in {"send_on_weekends": send_on_weekends, "daily_limit": daily_limit}.items() if value is not None}
         return await api.request("PATCH", "/api/v1/agent-tasks/email/sending-settings", body=body)
+
+    @server.tool(title="Get credit spend report", annotations=READ)
+    async def get_credit_spend_report(
+        start_date: Annotated[CreditSpendDate | None, Field(description="ISO date or datetime for the window start. Omitted start_date uses the prior 24 hours.")] = None,
+        end_date: Annotated[CreditSpendDate | None, Field(description="ISO date or datetime for the window end.")] = None,
+        timezone: CreditSpendTimezone = "America/Chicago",
+        account_id: Annotated[PositiveId | None, Field(description="Optional account id filter.")] = None,
+        campaign_id: Annotated[PositiveId | None, Field(description="Optional campaign id filter.")] = None,
+        signal_type: Annotated[CreditSpendSignalType | None, Field(description="Optional signal type filter: in_market, news_website_event, contact_enrichment, verification, ai_email_generation, or other.")] = None,
+        limit: CreditSpendLimit = 50,
+        offset: CreditSpendOffset = 0,
+    ) -> dict:
+        """Daily and month-to-date credit and USD spend across accounts, campaigns and signal types, with day-over-day change, spike flags and pagination. Missing unit rates return usd_cost null and cost_basis missing_unit_rate. HTTP 403 when the caller is not an operator key with can_view_all. Reads only; no billing writes."""
+        return await api.request(
+            "GET",
+            "/api/v1/operator/credit-spend-report",
+            params={
+                key: value
+                for key, value in {
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "timezone": timezone,
+                    "account_id": account_id,
+                    "campaign_id": campaign_id,
+                    "signal_type": signal_type,
+                    "limit": limit,
+                    "offset": offset,
+                }.items()
+                if value is not None
+            },
+        )
 
     register_agent_tools(server, api)
     register_recorder(server, api)

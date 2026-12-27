@@ -76,6 +76,17 @@ class TaskApiConfig:
         )
 
 
+CREDIT_SPEND_REPORT_PATH = "/api/v1/operator/credit-spend-report"
+
+
+def _allowed_request(method: str, path: str) -> bool:
+    if ".." in path or "?" in path or "#" in path:
+        return False
+    if path == "/api/v1/agent-tasks" or path.startswith("/api/v1/agent-tasks/"):
+        return True
+    return method.upper() == "GET" and path == CREDIT_SPEND_REPORT_PATH
+
+
 class TaskApiClient:
     def __init__(self, config: TaskApiConfig, *, transport: httpx.AsyncBaseTransport | None = None):
         self.config = config
@@ -91,13 +102,10 @@ class TaskApiClient:
         binary: bool = False,
         timeout_seconds: float = 30.0,
     ) -> Any:
-        if (
-            not (path == "/api/v1/agent-tasks" or path.startswith("/api/v1/agent-tasks/"))
-            or ".." in path
-            or "?" in path
-            or "#" in path
-        ):
-            raise TaskApiError("Only the authenticated Tasks API is available through this server.")
+        if not _allowed_request(method, path):
+            raise TaskApiError(
+                "Only the authenticated Tasks API and the read-only operator credit spend report are available through this server."
+            )
         try:
             async with httpx.AsyncClient(
                 base_url=self.config.origin.rstrip("/"),
@@ -116,6 +124,8 @@ class TaskApiClient:
                 response = await client.request(method, path, params=params, json=body)
         except httpx.RequestError:
             # No implicit mutation retry: the caller must reuse its idempotency key.
+            if path == CREDIT_SPEND_REPORT_PATH:
+                raise TaskApiError("Credit spend report could not be reached.") from None
             raise TaskApiError(
                 "Tasks API could not be reached. For a write, retry with the same idempotency_key; do not create another request."
             ) from None
@@ -136,11 +146,18 @@ class TaskApiClient:
             detail = detail.replace(self.config.token, "[redacted]")[:1000]
             guidance = (
                 " Refresh the task and use its current version before retrying."
-                if response.status_code == 409 and "/agent-tools/" not in path
+                if response.status_code == 409
+                and "/agent-tools/" not in path
+                and path != CREDIT_SPEND_REPORT_PATH
                 else ""
             )
+            source = (
+                "Credit spend report"
+                if path == CREDIT_SPEND_REPORT_PATH
+                else "Tasks API"
+            )
             raise TaskApiError(
-                f"Tasks API returned HTTP {response.status_code}: {detail or 'Request was not accepted.'}{guidance}"
+                f"{source} returned HTTP {response.status_code}: {detail or 'Request was not accepted.'}{guidance}"
             )
         if binary:
             if len(response.content) > 10 * 1024 * 1024:
